@@ -42,6 +42,8 @@
   .msg{ font-size:15px; font-weight:600; border-radius:10px; padding:10px 12px; }
   .msg.ok{ background:var(--good-soft); color:var(--good); }
   .msg.err{ background:var(--bad-soft); color:var(--bad); }
+  .msg{ white-space:pre-line; }
+  .msg.espera{ background:#FFF4CC; color:#6B5300; }
   .rs-tot{ display:flex; gap:10px; flex-wrap:wrap; }
   .rs-tot div{ flex:1 1 90px; background:var(--accent-soft); border-radius:10px; padding:8px 10px; text-align:center; }
   .rs-tot b{ display:block; font-size:20px; color:var(--accent); }
@@ -132,6 +134,7 @@
 
     <button class="btn" type="submit">Enviar parte</button>
     <div class="msg" id="msg" hidden></div>
+    <button class="btn" type="button" id="btnReintentar" hidden style="background:#B3261E;color:#fff">Reintentar el envío</button>
     <button class="btn" type="button" id="btnCompWhats" hidden style="background:#25D366;color:#fff">Compartir resumen por WhatsApp</button>
     <div class="foot" id="otraOpcion" hidden><a href="#" id="btnWhats" style="color:inherit">Otra opción: enviar por WhatsApp</a></div>
   </form>
@@ -151,7 +154,7 @@ var GENERADO = "";
 var KEY_LISTA = "b2clean_parte_web_lista";
 var KEY_CLAVE = "b2clean_parte_web_clave";
 var KEY_COLA = "b2clean_parte_web_pendientes";
-var FORM = {"url": "https://docs.google.com/forms/d/e/1FAIpQLSdTh7-8G8iYkl-Ie6QrT2qgYUw7mHCGI4i5m4aYaSkj5mTAJw/formResponse", "entry": "entry.1514928753", "pub": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAhMOmDZCwvVGv3zQNqs9gx2j70EcVXqHaFw+I+ZW8pCs87sLeYmxlSCehZr4nvPHSPWoy5Wq3DEFhDfxISArVMZY1AtqTCvWizrwois/Zw++60vBpgWXIxSB1O+ANkuCAIUr1ccdRhMYyrfIW+axJ9aWOcEXgJPIV8btEYasU50eKiC0JVXudS5irm41HSsBArmOeSAj/oVE7KsWWYwkFX56m/Z7o2KNYQHdhT7l+PbDvsTqVQpBR+3WwGJffYYUD1CMaBx/tmtIQWiNIN6bMwlKGI/ctFf+pT6CtTWCf3MbfUraCo7D6UE2xIfLWPsB6EUa1ut2cUsYYu6l6bNG9EQIDAQAB"};   // envio directo (formulario de Google); null = solo WhatsApp
+var FORM = {"url": "https://docs.google.com/forms/d/e/1FAIpQLSdTh7-8G8iYkl-Ie6QrT2qgYUw7mHCGI4i5m4aYaSkj5mTAJw/formResponse", "entry": "entry.1514928753", "pub": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAhMOmDZCwvVGv3zQNqs9gx2j70EcVXqHaFw+I+ZW8pCs87sLeYmxlSCehZr4nvPHSPWoy5Wq3DEFhDfxISArVMZY1AtqTCvWizrwois/Zw++60vBpgWXIxSB1O+ANkuCAIUr1ccdRhMYyrfIW+axJ9aWOcEXgJPIV8btEYasU50eKiC0JVXudS5irm41HSsBArmOeSAj/oVE7KsWWYwkFX56m/Z7o2KNYQHdhT7l+PbDvsTqVQpBR+3WwGJffYYUD1CMaBx/tmtIQWiNIN6bMwlKGI/ctFf+pT6CtTWCf3MbfUraCo7D6UE2xIfLWPsB6EUa1ut2cUsYYu6l6bNG9EQIDAQAB", "leer": "https://docs.google.com/spreadsheets/d/1L0DOHXDFYbHwU0SnKRD7htpu8vdWo-OruLZZHeZ0vrc/gviz/tq?tqx=out:csv"};   // envio directo (formulario de Google); null = solo WhatsApp
 var CLAVE_ACTUAL = "", porWhats = false;
 var GRUPOS = ["Grupo 1","Grupo 2","Grupo 3","Grupo 4","Grupo 5","Grupo 6","Grupo 7"];
 var KEY = "b2clean_parte_celular_grupo";
@@ -264,7 +267,7 @@ async function abrir(clave){
   guardarLS(KEY_CLAVE, clave);
   CLAVE_ACTUAL = clave.trim().toLowerCase();
   $("otraOpcion").hidden = !FORM;
-  setTimeout(function(){ vaciarCola().then(function(r){ if (r.enviados) aviso("✓ Se enviaron " + r.enviados + " parte(s) que estaban guardados en el celular.", true); }); }, 500);
+  setTimeout(function(){ if (leerCola().length) reintentar(); }, 600);
   $("login").hidden = true; $("cargando").hidden = true; $("form").hidden = false; $("salir").hidden = false;
   var sel = $("grupo");
   if (d.grupo){
@@ -369,25 +372,81 @@ async function cifrarParte(obj){
   var ct = await crypto.subtle.encrypt({name:"AES-GCM", iv:iv}, k, new TextEncoder().encode(JSON.stringify(obj)));
   return ["b2c1", aB64(wk), aB64(iv), aB64(ct)].join(".");
 }
-function leerCola(){ try{ return JSON.parse(leerLS(KEY_COLA)) || []; }catch(e){ return []; } }
+function leerCola(){
+  try{ return (JSON.parse(leerLS(KEY_COLA)) || []).map(function(x){ return typeof x === "string" ? {d:x} : x; }); }catch(e){ return []; }
+}
+function quitarDeCola(d){ guardarLS(KEY_COLA, JSON.stringify(leerCola().filter(function(x){ return x.d !== d; }))); }
+function pausa(ms){ return new Promise(function(ok){ setTimeout(ok, ms); }); }
+// Devuelve la hora en que llego a la oficina; "" si todavia no esta; null si no se pudo consultar.
+async function comprobar(d){
+  if (!FORM.leer) return null;
+  var q = "select A where B ends with '" + d.slice(-60) + "'";
+  try{
+    var r = await fetch(FORM.leer + "&tq=" + encodeURIComponent(q) + "&t=" + Date.now(), {cache:"no-store"});
+    if (!r.ok) return null;
+    var t = (await r.text()).trim();
+    if (!t || t.charAt(0) === "<") return null;
+    var filas = t.split("\n");
+    return filas.length > 1 ? filas[filas.length - 1].replace(/"/g, "").trim() : "";
+  }catch(e){ return null; }
+}
+async function enviarUno(item){
+  var hora = await comprobar(item.d);
+  if (hora) return {estado:"recibido", hora:hora};
+  var body = new URLSearchParams(); body.append(FORM.entry, item.d);
+  try{ await fetch(FORM.url, {method:"POST", mode:"no-cors", body:body}); }catch(e){ return {estado:"sinsenal"}; }
+  var esperas = [1500, 2500, 4000, 6000];
+  for (var i = 0; i < esperas.length; i++){
+    await pausa(esperas[i]);
+    hora = await comprobar(item.d);
+    if (hora) return {estado:"recibido", hora:hora};
+  }
+  return {estado: hora === null ? "sincomprobar" : "nollego"};
+}
 var vaciando = null;
 function vaciarCola(){
-  if (!FORM) return Promise.resolve({enviados:0, quedan:0});
+  if (!FORM) return Promise.resolve({recibidos:[], quedan:0, estado:""});
   if (vaciando) return vaciando;
   var tarea = (async function(){
-    var cola = leerCola(), enviados = 0;
-    while (cola.length){
-      var body = new URLSearchParams(); body.append(FORM.entry, cola[0]);
-      try{ await fetch(FORM.url, {method:"POST", mode:"no-cors", body:body}); }catch(e){ break; }
-      cola.shift(); enviados++; guardarLS(KEY_COLA, JSON.stringify(cola));
+    var recibidos = [], estado = "", cola = leerCola();
+    for (var i = 0; i < cola.length; i++){
+      var r = await enviarUno(cola[i]);
+      if (r.estado === "recibido"){ cola[i].hora = r.hora; recibidos.push(cola[i]); quitarDeCola(cola[i].d); }
+      else { estado = r.estado; break; }
     }
-    return {enviados:enviados, quedan:cola.length};
+    return {recibidos:recibidos, quedan:leerCola().length, estado:estado};
   })();
   vaciando = tarea;
   tarea.then(function(){ vaciando = null; }, function(){ vaciando = null; });
   return tarea;
 }
-window.addEventListener("online", function(){ vaciarCola().then(function(r){ if (r.enviados) aviso("✓ Volvió la señal: se enviaron " + r.enviados + " parte(s) guardados.", true); }); });
+function horaCorta(h){ var m = /^(\d{1,2})\/(\d{1,2})\/\d{4}\s+(\d{1,2}):(\d{2})/.exec(h || ""); return m ? m[1] + "/" + m[2] + " a las " + h12(m[3] + ":" + m[4]) : (h || ""); }
+function mostrarResultado(r){
+  var m = $("msg"), b = $("btnReintentar");
+  b.hidden = !r.quedan;
+  $("btnCompWhats").hidden = true;      // no dejar a la vista el comprobante de un envio anterior
+  if (r.quedan){
+    var titulo = r.estado === "sincomprobar" ? "⚠️ NO SE PUDO COMPROBAR SI LLEGÓ" : "❌ EL REPORTE NO HA LLEGADO";
+    aviso(titulo + "\nTiene " + r.quedan + " reporte(s) sin confirmar, guardado(s) en este celular." +
+          "\nBusque señal y toque \"Reintentar el envío\". Hasta que no vea el ✅ verde, la oficina no lo tiene.", false);
+    if (r.estado === "sincomprobar") m.className = "msg espera";
+    return;
+  }
+  if (r.recibidos.length){
+    aviso(r.recibidos.map(function(x){
+      return "✅ RECIBIDO EN LA OFICINA" + (x.r ? "\n" + x.r : "") + "\nLlegó el " + horaCorta(x.hora);
+    }).join("\n\n"), true);
+    var u = r.recibidos[r.recibidos.length - 1];
+    if (u.wa) mostrarWhats(u.wa + "\n\n✅ Recibido en la oficina el " + horaCorta(u.hora));
+  }
+}
+async function reintentar(){
+  $("btnReintentar").hidden = true;
+  aviso("Enviando y comprobando que llegue… no cierre la página.", true); $("msg").className = "msg espera";
+  mostrarResultado(await vaciarCola());
+}
+$("btnReintentar").addEventListener("click", reintentar);
+window.addEventListener("online", function(){ if (leerCola().length) reintentar(); });
 $("btnWhats").addEventListener("click", function(e){ e.preventDefault(); porWhats = true; $("form").requestSubmit(); });
 
 function aviso(t, ok){ var m = $("msg"); m.hidden = false; m.textContent = t; m.className = "msg " + (ok ? "ok" : "err"); m.scrollIntoView({behavior:"smooth", block:"center"}); }
@@ -447,11 +506,11 @@ $("form").addEventListener("submit", async function(e){
     var dato;
     try{ dato = await cifrarParte(p); }
     catch(err){ aviso("Este celular no pudo preparar el parte. Usa 'Otra opción: enviar por WhatsApp'.", false); return; }
-    var cola = leerCola(); cola.push(dato); guardarLS(KEY_COLA, JSON.stringify(cola));
-    var r = await vaciarCola();
-    if (!r.quedan) aviso("✓ Parte enviado a la oficina. Si corriges algo, vuelve a enviarlo: reemplaza el anterior.", true);
-    else aviso("Sin señal: el parte quedó guardado en el celular y se envía solo cuando vuelva el internet (deja esta página abierta o ábrela de nuevo con señal).", true);
-    mostrarWhats(textoParaWA);
+    var resumen = g + " · " + f.slice(8, 10) + "/" + f.slice(5, 7) + " · " + (s.proyecto || s.nombre) + " · " + miles(p.lavados) + " paneles";
+    var cola = leerCola(); cola.push({d:dato, r:resumen, wa:textoParaWA}); guardarLS(KEY_COLA, JSON.stringify(cola));
+    if (vaciando) await vaciando;
+    await reintentar();
+    if (leerCola().length) mostrarWhats(textoParaWA + "\n\n⚠️ Todavía sin confirmación de la oficina");
     return;
   }
   porWhats = false;
